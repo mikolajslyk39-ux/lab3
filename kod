@@ -1,0 +1,120 @@
+package com.example.firebaseled
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ValueEventListener
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { EkranLampki() }
+    }
+}
+
+@Composable
+fun EkranLampki() {
+    val baza = FirebaseDatabase.getInstance("https://sensory-13fd5-default-rtdb.firebaseio.com")
+    val lampka = baza.getReference("lampka")
+
+    var polaczono by remember { mutableStateOf(false) }
+    var wlaczona by remember { mutableStateOf(false) }
+    var jasnosc by remember { mutableStateOf(100f) }
+    var kolor by remember { mutableStateOf("zolty") }
+
+    val kolory = mapOf(
+        "zolty" to Color.Yellow,
+        "czerwony" to Color.Red,
+        "zielony" to Color.Green,
+        "niebieski" to Color.Blue
+    )
+
+    LaunchedEffect(Unit) {
+        //sprawdzanie połączenia z Firebase
+        baza.getReference(".info/connected").addValueEventListener(object : ValueEventListener {
+            override fun onDataChange(s: DataSnapshot) { polaczono = s.getValue(Boolean::class.java) == true }
+            override fun onCancelled(e: DatabaseError) {}
+        })
+        //odczyt stanu lampki z Firebase
+        lampka.addValueEventListener(object : ValueEventListener {
+            override fun onDataChange(s: DataSnapshot) {
+                wlaczona = s.child("wlaczona").getValue(Boolean::class.java) == true
+                jasnosc = s.child("jasnosc").getValue(Long::class.java)?.toFloat() ?: 100f
+                kolor = s.child("kolor").getValue(String::class.java) ?: "zolty"
+            }
+            override fun onCancelled(e: DatabaseError) {}
+        })
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF1A237E), Color.Black))),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(if (polaczono) "Połączono z Firebase" else "Brak połączenia", color = Color.White)
+
+        Spacer(Modifier.height(20.dp))
+
+        // lampka na ekranie – kolor i jasność z bazy
+        val kolorLampki = kolory[kolor] ?: Color.Yellow
+        Box(
+            Modifier.size(120.dp).background(
+                if (wlaczona) kolorLampki.copy(alpha = jasnosc / 100f) else Color.DarkGray,
+                CircleShape
+            )
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        //wartości odczytane z bazy
+        Text("W bazie: wlaczona = $wlaczona, jasnosc = ${jasnosc.toInt()}, kolor = $kolor", color = Color.White)
+
+        Spacer(Modifier.height(20.dp))
+
+        //zapis do Firebase: włączanie/wyłączanie
+        Button(onClick = { lampka.child("wlaczona").setValue(!wlaczona) }) {
+            Text(if (wlaczona) "Wyłącz" else "Włącz")
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        //zapis do Firebase: jasność
+        Text("Jasność: ${jasnosc.toInt()}%", color = Color.White)
+        Slider(
+            value = jasnosc,
+            onValueChange = { jasnosc = it },
+            onValueChangeFinished = { lampka.child("jasnosc").setValue(jasnosc.toInt()) },
+            valueRange = 10f..100f,
+            modifier = Modifier.padding(horizontal = 40.dp)
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        //zapis do Firebase: kolor
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            kolory.forEach { (nazwa, c) ->
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .background(c, CircleShape)
+                        .clickable { lampka.child("kolor").setValue(nazwa) }
+                )
+            }
+        }
+    }
+}
